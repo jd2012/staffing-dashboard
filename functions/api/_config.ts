@@ -7,10 +7,11 @@ export const PRODUCT_MAP: Record<string, string> = {
   "CY: Group Ski (7-14) FD Scheduled": "YG Ski Inst",
   "PC CV SB (5-6) - Full Day": "Y5 SB Kids",
   "PC CV SB (7-14) ESK": "YG ESK SB",
+  "PC CV SB (5-6) ESK": "Y5 ESK SB",
   "PC CV SB ATP - Full Day": "YG SB Kids",
   "PC CV Ski (3-4) - AM": "Y3 AM Kids",
   "PC CV Ski (3-4) - PM": "Y3 PM Kids",
-  "PC CV Ski (4-6) ESK": "4-6 ESK Ski",
+  "PC CV Ski (4-6) ESK": "Y5 ESK Ski",
   "PC CV Ski (5-6) - Full Day": "Y5 Ski Kids",
   "PC CV Ski (7-14) ESK": "YG ESK Ski",
   "PC CV Ski ATP - Full Day": "YG Ski Kids"
