@@ -1,0 +1,12 @@
+{
+  "name": "staffing-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler pages dev public --compatibility-date=2026-01-13 --d1 DB=staffing_db",
+    "deploy": "wrangler pages deploy public"
+  },
+  "devDependencies": {
+    "wrangler": "^3.57.0"
+  }
+}

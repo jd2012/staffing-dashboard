@@ -1,0 +1,10 @@
+name = "staffing-dashboard"
+compatibility_date = "2026-01-13"
+
+# For local dev with `npm run dev`, wrangler pages dev will use this binding name.
+# In Pages, add the D1 binding named `DB` in your project settings.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "staffing_db"
+database_id = "REPLACE_ME"

@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Staffing Dashboard</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+  <style>
+    :root { --pico-font-size: 16px; }
+    header { position: sticky; top: 0; background: rgba(255,255,255,0.95); backdrop-filter: blur(8px); z-index: 10; border-bottom: 1px solid #eee; }
+    .container { max-width: 1100px; }
+    .grid2 { display:grid; grid-template-columns: 1fr; gap: 1rem; }
+    @media (min-width: 900px){ .grid2{ grid-template-columns: 1fr 1fr; } }
+    .pill { font-variant-numeric: tabular-nums; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid #ddd; display:inline-block; }
+    .kpi { font-size: 1.2rem; font-weight: 700; }
+    .muted { color: #666; }
+    .card { border: 1px solid #eee; border-radius: 12px; padding: 1rem; }
+    .row { display:flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
+    .nowrap { white-space: nowrap; }
+    table.small td, table.small th { padding: 0.35rem 0.5rem; }
+    .ok { color: #1b8a5a; }
+    .warn { color: #b06a00; }
+    .bad { color: #b42318; }
+  </style>
+</head>
+<body>
+<header>
+  <div class="container">
+    <nav>
+      <ul>
+        <li><strong>Staffing Dashboard</strong></li>
+      </ul>
+      <ul>
+        <li><a href="#rollup" class="secondary">Daily Rollup</a></li>
+        <li><a href="#callcalcs" class="secondary">Daily Call Calcs</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main class="container">
+  <section class="card" style="margin-top:1rem;">
+    <h3 style="margin-bottom:0.5rem;">Upload CSVs</h3>
+    <div class="grid2">
+      <div>
+        <label>Inventory CSV (RPOS export)
+          <input type="file" id="invFile" accept=".csv,text/csv" />
+        </label>
+        <button id="uploadInv">Upload Inventory</button>
+        <small class="muted" id="invStatus"></small>
+      </div>
+      <div>
+        <label>Instructor CSV (InstructorData export)
+          <input type="file" id="instFile" accept=".csv,text/csv" />
+        </label>
+        <button id="uploadInst">Upload Instructors</button>
+        <small class="muted" id="instStatus"></small>
+      </div>
+    </div>
+    <details>
+      <summary>Common gotchas</summary>
+      <ul>
+        <li>If you see “unknown products”, add them to the mapping in <code>functions/api/_config.ts</code> and redeploy.</li>
+        <li>InventoryQuantity must look like <code>count | warn | max</code>.</li>
+      </ul>
+    </details>
+  </section>
+
+  <section id="rollup" style="margin-top:1.5rem;">
+    <div class="row">
+      <h2 style="margin:0;">Daily Rollup</h2>
+      <div class="row" style="gap:0.5rem;">
+        <label class="nowrap" style="margin:0;">
+          Start
+          <input type="date" id="startDate" />
+        </label>
+        <label class="nowrap" style="margin:0;">
+          Days
+          <input type="number" id="days" min="1" max="180" value="14" style="width: 6rem;" />
+        </label>
+        <button id="refreshRollup" class="secondary">Refresh</button>
+      </div>
+    </div>
+    <div id="rollupCards" class="grid2" style="margin-top: 1rem;"></div>
+  </section>
+
+  <section id="callcalcs" style="margin-top:2rem; margin-bottom: 3rem;">
+    <div class="row">
+      <h2 style="margin:0;">Daily Call Calcs (Sanity Check)</h2>
+      <button id="refreshCallCalcs" class="secondary">Refresh</button>
+    </div>
+    <div class="card" style="margin-top: 1rem; overflow-x:auto;">
+      <table class="small">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Y3 Sold</th><th>Y3 Staff</th><th>Y3 LOB</th>
+            <th>Y5 Ski Sold</th><th>Y5 Ski Staff</th><th>Y5 Ski LOB</th>
+            <th>YG Ski Sold</th><th>YG Ski Staff</th><th>YG Ski LOB</th>
+            <th>Y5 SB Sold</th><th>Y5 SB Staff</th><th>Y5 SB LOB</th>
+            <th>YG SB Sold</th><th>YG SB Staff</th><th>YG SB LOB</th>
+          </tr>
+        </thead>
+        <tbody id="callCalcsBody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+
+  function todayYMD() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth()+1).padStart(2,'0');
+    const da = String(d.getDate()).padStart(2,'0');
+    return `${y}-${m}-${da}`;
+  }
+
+  function fmtPct(x) {
+    if (!Number.isFinite(x)) return "—";
+    return `${Math.round(x*100)}%`;
+  }
+  function fmtNum(x) {
+    if (!Number.isFinite(x)) return "—";
+    return String(Math.round(x*10)/10);
+  }
+
+  async function upload(fileInput, endpoint, statusEl) {
+    const file = fileInput.files?.[0];
+    if (!file) { statusEl.textContent = "Choose a CSV first."; return; }
+
+    statusEl.textContent = "Uploading...";
+    const fd = new FormData();
+    fd.append("file", file);
+
+    const res = await fetch(endpoint, { method: "POST", body: fd });
+    const data = await res.json();
+
+    if (!data.ok) {
+      statusEl.textContent = `Error: ${data.error || "upload failed"}`;
+      return;
+    }
+
+    if (data.unknown_products?.length) {
+      statusEl.textContent = `Uploaded. Unknown products (${data.unknown_products.length}): ${data.unknown_products.slice(0,5).join(", ")}${data.unknown_products.length>5?"…":""}`;
+    } else {
+      statusEl.textContent = `Uploaded ${data.rows_upserted} rows from ${data.filename}`;
+    }
+  }
+
+  async function fetchRollup() {
+    const start = $("startDate").value;
+    const days = $("days").value || "14";
+    const res = await fetch(`/api/rollup?start=${encodeURIComponent(start)}&days=${encodeURIComponent(days)}`);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || "failed");
+
+    const cards = $("rollupCards");
+    cards.innerHTML = "";
+
+    for (const r of data.rows) {
+      const t = r.totals;
+      const invOk = t.inventoryTotalMatches;
+      const invClass = invOk ? "ok" : "warn";
+
+      const el = document.createElement("div");
+      el.className = "card";
+      el.innerHTML = `
+        <div class="row">
+          <div>
+            <div class="pill">${r.day}</div>
+            <div style="margin-top:0.35rem;"><strong>${r.date}</strong></div>
+          </div>
+          <div class="muted" style="text-align:right;">
+            <div>Lunch inst: <span class="kpi">${t.lunchInst}</span></div>
+            <div>Inv total: <span class="kpi ${invClass}">${t.inventoryTotal}</span> <small>(${t.inventoryTotalAll} all)</small></div>
+          </div>
+        </div>
+
+        <hr/>
+
+        <div class="grid2">
+          <div>
+            <div class="row"><strong>Ski</strong><span class="pill">Target ${t.targetSki} / Actual ${t.skiInst}</span></div>
+            <div class="row"><span class="muted">Scheduled</span><span class="kpi">${fmtNum(t.skiScheduledRatio)}×</span></div>
+            <div class="row"><span class="muted">Utilization</span><span class="kpi">${fmtPct(t.skiUtilization)}</span></div>
+            <div class="row"><span class="muted">LOB</span><span class="kpi ${t.skiLOB>=0?"ok":"bad"}">${t.skiLOB}</span></div>
+            <div class="row"><span class="muted">% of Max</span><span class="kpi">${fmtPct(t.pctOfSkiMax)}</span></div>
+          </div>
+
+          <div>
+            <div class="row"><strong>Snowboard</strong><span class="pill">Target ${t.targetSB} / Actual ${t.sbInst}</span></div>
+            <div class="row"><span class="muted">Scheduled</span><span class="kpi">${fmtNum(t.sbScheduledRatio)}×</span></div>
+            <div class="row"><span class="muted">Utilization</span><span class="kpi">${fmtPct(t.sbUtilization)}</span></div>
+            <div class="row"><span class="muted">LOB</span><span class="kpi ${t.sbLOB>=0?"ok":"bad"}">${t.sbLOB}</span></div>
+            <div class="row"><span class="muted">% of Max</span><span class="kpi">${fmtPct(t.pctOfSBMax)}</span></div>
+          </div>
+        </div>
+
+        <details style="margin-top:0.75rem;">
+          <summary>Counts</summary>
+          <table class="small">
+            <thead><tr><th>Program</th><th>Kids</th><th>Inst</th></tr></thead>
+            <tbody>
+              <tr><td>Y3 AM</td><td>${r.kids["Y3 AM Kids"]}</td><td>${r.inst["Y3 AM Inst"]}</td></tr>
+              <tr><td>Y3 PM</td><td>${r.kids["Y3 PM Kids"]}</td><td>${r.inst["Y3 PM Inst"]}</td></tr>
+              <tr><td>Y5 Ski</td><td>${r.kids["Y5 Ski Kids"]}</td><td>${r.inst["Y5 Ski Inst"]}</td></tr>
+              <tr><td>Y5 SB</td><td>${r.kids["Y5 SB Kids"]}</td><td>${r.inst["Y5 SB Inst"]}</td></tr>
+              <tr><td>YG Ski</td><td>${r.kids["YG Ski Kids"]}</td><td>${r.inst["YG Ski Inst"]}</td></tr>
+              <tr><td>YG SB</td><td>${r.kids["YG SB Kids"]}</td><td>${r.inst["YG SB Inst"]}</td></tr>
+            </tbody>
+          </table>
+        </details>
+      `;
+      cards.appendChild(el);
+    }
+  }
+
+  async function fetchCallCalcs() {
+    // Start tomorrow
+    const start = new Date();
+    start.setDate(start.getDate() + 1);
+    const y = start.getFullYear();
+    const m = String(start.getMonth()+1).padStart(2,'0');
+    const d = String(start.getDate()).padStart(2,'0');
+    const ymd = `${y}-${m}-${d}`;
+
+    const res = await fetch(`/api/call-calcs?start=${encodeURIComponent(ymd)}&days=12`);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || "failed");
+
+    const body = $("callCalcsBody");
+    body.innerHTML = "";
+    for (const r of data.rows) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td class="nowrap">${r.date}</td>
+        <td>${r.y3Sold}</td><td>${r.y3Staff}</td><td class="${r.y3LOB>=0?"ok":"bad"}">${r.y3LOB}</td>
+        <td>${r.y5SoldSki}</td><td>${r.y5StaffSki}</td><td class="${r.y5LOB>=0?"ok":"bad"}">${r.y5LOB}</td>
+        <td>${r.ygSoldSki}</td><td>${r.ygStaffSki}</td><td class="${r.ygLOB>=0?"ok":"bad"}">${r.ygLOB}</td>
+        <td>${r.y5SoldSB}</td><td>${r.y5StaffSB}</td><td class="${r.y5LOBSB>=0?"ok":"bad"}">${r.y5LOBSB}</td>
+        <td>${r.ygSoldSB}</td><td>${r.ygStaffSB}</td><td class="${r.ygLOBSB>=0?"ok":"bad"}">${r.ygLOBSB}</td>
+      `;
+      body.appendChild(tr);
+    }
+  }
+
+  $("uploadInv").addEventListener("click", () => upload($("invFile"), "/api/upload-inventory", $("invStatus")));
+  $("uploadInst").addEventListener("click", () => upload($("instFile"), "/api/upload-instructors", $("instStatus")));
+  $("refreshRollup").addEventListener("click", fetchRollup);
+  $("refreshCallCalcs").addEventListener("click", fetchCallCalcs);
+
+  $("startDate").value = todayYMD();
+
+  // initial load
+  fetchRollup().catch(err => console.error(err));
+  fetchCallCalcs().catch(err => console.error(err));
+</script>
+</body>
+</html>
