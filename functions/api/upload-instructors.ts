@@ -15,9 +15,27 @@ export const onRequestPost: PagesFunction<{ DB: D1Database }> = async (ctx) => {
   const headerMap: Record<string, string> = {};
   for (const h of headers) headerMap[normalizeHeaderKey(h)] = h;
 
-  const dateKey = headerMap["productdate"] || headerMap["date"] || headerMap["inventory_date"];
-  const productKey = headerMap["product"] || headerMap["inventory_pool"] || headerMap["pool"];
-  const countKey = headerMap["instructorcount"] || headerMap["count"] || headerMap["qty"] || headerMap["quantity"];
+  const dateKey =
+  headerMap["productdate"] ||
+  headerMap["product_date"] ||
+  headerMap["date"] ||
+  headerMap["lesson_date"] ||
+  headerMap["inventory_date"];
+
+const productKey =
+  headerMap["product"] ||
+  headerMap["product_name"] ||
+  headerMap["program"] ||
+  headerMap["inventory_pool"] ||
+  headerMap["pool"];
+
+const countKey =
+  headerMap["instructorcount"] ||
+  headerMap["instructor_count"] ||
+  headerMap["count"] ||
+  headerMap["qty"] ||
+  headerMap["quantity"];
+
 
   if (!dateKey || !productKey || !countKey) {
     return badRequest("Could not detect required columns.", { detected_headers: headers });
